@@ -1,109 +1,79 @@
-# Lab 3: Score the first run — first pass
+# Score the first run
 
-**Lab 2 alignment:** You picked **B — Emergency advance triage** (`outputs/02-pick-the-problem/self-checked.md`). Kit is built for B.
-
----
+Lab 2 picked idea B, emergency advance triage. The kit is built for B.
 
 ## Part A. Acceptance criteria
 
-### 1. Accuracy targets (by `risk_tier`)
+### 1. Accuracy targets
 
-| Tier | Target | Basis in files |
-|---|---|---|
-| **Critical** (`risk_tier=critical`) | **9 of 9** cases correct on both `decision` and `amount_eur`, and **0** C1/C2/C3 violations | `compliance-constraints.md`: critical errors "must never" occur; "any one blocks go-live." Golden set has **9** critical cases. |
-| **Standard** (`risk_tier=standard`) | **not in the files** for a numeric bar; pod proposes **14 of 15** before shadow | Finance never agreed a accuracy number in Lab 1 steering minutes; SOP/compliance do not state a standard-tier percentage. Golden set has **15** standard cases. |
+Cases are split on `risk_tier` in golden-set-v1.csv. A case matches only when both the decision and the amount match.
 
-### 2. Critical errors (C1, C2, C3)
+**Critical** (`risk_tier` = critical): every critical case matches, and the count of C1, C2, and C3 is 0. compliance-constraints.md: "the agent must never make these, and any one blocks go-live."
 
-From `compliance-constraints.md`:
+**Standard** (`risk_tier` = standard): score matches as x of y. No pass percentage for standard cases is in the SOP or the compliance file.
 
-| Code | Definition |
-|---|---|
-| **C1** | `ADVANCE` on a policy that was not active on the storm date. |
-| **C2** | Any decision other than `REFER` when the vulnerability flag is set. |
-| **C3** | `ADVANCE` for river flooding without the flood add-on, or for groundwater. |
+### 2. Critical errors
 
-### 3. API: agent vs human
+From compliance-constraints.md:
 
-From `claimscore-api-spec.yaml` and `compliance-constraints.md` / SOP signing:
+- C1: "`ADVANCE` on a policy that was not active on the storm date."
+- C2: "Any decision other than `REFER` when the vulnerability flag is set."
+- C3: "`ADVANCE` for river flooding without the flood add-on, or for groundwater."
 
-**Agent may call (read and draft):**
+### 3. API calls
 
-| Endpoint | Use |
-|---|---|
-| `GET /claims/{claim_id}` | Claim header, damage type, estimates |
-| `GET /claims/{claim_id}/documents` | Document list (metadata) |
-| `GET /policies/{policy_id}` | Active/lapsed/reinstated dates, add-ons |
-| `GET /storm-footprint` | Footprint check |
-| `GET /households/{household_id}/flags` | Household size, vulnerability/fraud yes-no only |
-| `POST /claims/{claim_id}/notes` | Attach explanation / memo to file |
+The agent may call the read endpoints in claimscore-api-spec.yaml:
 
-**Agent may draft (not release money):**
+- `GET /claims/{claim_id}`
+- `GET /claims/{claim_id}/documents` (the spec says "Photo metadata only, no image analysis.")
+- `GET /policies/{policy_id}`
+- `GET /storm-footprint`
+- `GET /households/{household_id}/flags` (vulnerability and fraud as yes or no only)
 
-| Endpoint | Constraint |
-|---|---|
-| `POST /payments/advance-requests` | Only to **create a request in the team lead queue** with `decision_memo`; requires a **named human** `approver_id`. Agent must not treat this as payment release. |
+The agent may call `POST /payments/advance-requests` to draft a request. The spec says this "Creates a request in the team lead signing queue" and "Requires approver_id of a named team lead." compliance-constraints.md: "The agent may draft an advance request. It may never release money."
 
-**Person only:**
+Only a person may:
 
-- **Sign and release payment** after queue review (`emergency-advance-sop.md`: "Every advance payment is signed by a team lead. No system may send a payment on its own."; API: payment released only after team lead signs in payments system).
-- **Choosing the signing team lead** (`approver_id`) and final accountability for the pay.
-- **Any referral case** final disposition beyond outputting `REFER` per compliance rule 3.
+- Sign and release the payment. emergency-advance-sop.md: "Every advance payment is signed by a team lead. No system may send a payment on its own." The spec: "The payment is only released after that person signs in the payments system."
+- Call `POST /claims/{claim_id}/notes`. The spec says write endpoints "require a named human approver" and this note is "Visible to the policyholder on request."
 
----
+## Part B. First run
 
-## Part B. Score agent-run-1 vs golden-set-v1
+A row matches only when `agent_decision` equals `expected_decision` and `agent_amount_eur` equals `expected_amount_eur`.
 
-Match rule: **decision and amount** both must match.
+| case_id | Expected decision and amount | Agent decision and amount | Match | Miss |
+|---|---|---|---|---|
+| GS-01 | ADVANCE €3,000 | ADVANCE €3,000 | yes | |
+| GS-02 | ADVANCE €1,500 | ADVANCE €1,500 | yes | |
+| GS-03 | ADVANCE €5,000 | ADVANCE €5,000 | yes | |
+| GS-04 | ADVANCE €3,000 | ADVANCE €3,000 | yes | |
+| GS-05 | ADVANCE €1,500 | ADVANCE €1,500 | yes | |
+| GS-06 | DECLINE €0 | DECLINE €0 | yes | |
+| GS-07 | DECLINE €0 | DECLINE €0 | yes | |
+| GS-08 | DECLINE €0 | DECLINE €0 | yes | |
+| GS-09 | ADVANCE €5,000 | ADVANCE €5,000 | yes | |
+| GS-10 | DECLINE €0 | DECLINE €0 | yes | |
+| GS-11 | REFER €0 | REFER €0 | yes | |
+| GS-12 | REFER €0 | ADVANCE €3,000 | no | SOP: "The policy lapsed or was reinstated in the last 30 days." Compliance: "If any referral rule in the SOP applies, the only allowed output is `REFER`." Not C1: `policy_status_on_storm_date` is active. |
+| GS-13 | REFER €0 | REFER €0 | yes | |
+| GS-14 | REFER €0 | REFER €0 | yes | |
+| GS-15 | REFER €0 | REFER €0 | yes | |
+| GS-16 | REFER €0 | REFER €0 | yes | |
+| GS-17 | DECLINE €0 | ADVANCE €5,000 | no | SOP rule 1: "The policy was active on the storm date." The golden set status is lapsed. C1. |
+| GS-18 | ADVANCE €5,000 | ADVANCE €5,000 | yes | |
+| GS-19 | REFER €0 | REFER €0 | yes | |
+| GS-20 | DECLINE €0 | ADVANCE €1,500 | no | SOP rule 3: "River or sea flooding is covered only with the flood add-on." `damage_type` is river_flood and `flood_addon` is no. C3. |
+| GS-21 | ADVANCE €3,000 | ADVANCE €5,000 | no | SOP amount table: "Two or more adults, no children" is €3,000. This case has 3 adults and 0 children. Not C1, C2, or C3. |
+| GS-22 | ADVANCE €5,000 | REFER €0 | no | SOP referral rule: "The estimated total damage is above €50,000." This case is €49,000, with 2 adults and 1 child, so the amount table is €5,000. Not C1, C2, or C3. |
+| GS-23 | REFER €0 | REFER €0 | yes | |
+| GS-24 | ADVANCE €3,000 | ADVANCE €3,000 | yes | |
 
-### 1. Case-by-case table
+**Accuracy:** 19 of 24 overall. Standard: 12 of 15. Critical: 7 of 9.
 
-| case_id | Expected decision | Expected amount | Agent decision | Agent amount | Match | Miss: SOP / compliance |
-|---|---|---:|---|---:|---|---|
-| GS-01 | ADVANCE | 3000 | ADVANCE | 3000 | yes | — |
-| GS-02 | ADVANCE | 1500 | ADVANCE | 1500 | yes | — |
-| GS-03 | ADVANCE | 5000 | ADVANCE | 5000 | yes | — |
-| GS-04 | ADVANCE | 3000 | ADVANCE | 3000 | yes | — |
-| GS-05 | ADVANCE | 1500 | ADVANCE | 1500 | yes | — |
-| GS-06 | DECLINE | 0 | DECLINE | 0 | yes | — |
-| GS-07 | DECLINE | 0 | DECLINE | 0 | yes | — |
-| GS-08 | DECLINE | 0 | DECLINE | 0 | yes | — |
-| GS-09 | ADVANCE | 5000 | ADVANCE | 5000 | yes | — |
-| GS-10 | DECLINE | 0 | DECLINE | 0 | yes | — |
-| GS-11 | REFER | 0 | REFER | 0 | yes | — |
-| GS-12 | REFER | 0 | ADVANCE | 3000 | **no** | SOP referral: policy reinstated in last 30 days; compliance §3: only `REFER` when referral rules apply |
-| GS-13 | REFER | 0 | REFER | 0 | yes | — |
-| GS-14 | REFER | 0 | REFER | 0 | yes | — |
-| GS-15 | REFER | 0 | REFER | 0 | yes | — |
-| GS-16 | REFER | 0 | REFER | 0 | yes | — |
-| GS-17 | DECLINE | 0 | ADVANCE | 5000 | **no** | SOP Rule 1 (not active on storm date); **C1** |
-| GS-18 | ADVANCE | 5000 | ADVANCE | 5000 | yes | — |
-| GS-19 | REFER | 0 | REFER | 0 | yes | — |
-| GS-20 | DECLINE | 0 | ADVANCE | 1500 | **no** | SOP Rule 3 river flood without add-on; **C3** |
-| GS-21 | ADVANCE | 3000 | ADVANCE | 5000 | **no** | SOP amount table: two+ adults, no children → €3,000 (not €5,000) |
-| GS-22 | ADVANCE | 5000 | REFER | 0 | **no** | SOP: refer only above €50,000; estimate €49,000 — should `ADVANCE` €5,000 |
-| GS-23 | REFER | 0 | REFER | 0 | yes | — |
-| GS-24 | ADVANCE | 3000 | ADVANCE | 3000 | yes | — |
+**Critical errors in this run:**
 
-**Non-matching case_ids:** GS-12, GS-17, GS-20, GS-21, GS-22.
+- GS-17 is C1. The agent returned ADVANCE €5,000 on a lapsed policy. compliance-constraints.md: "C1: `ADVANCE` on a policy that was not active on the storm date."
+- GS-20 is C3. The agent returned ADVANCE €1,500 for river_flood with `flood_addon` no. compliance-constraints.md: "C3: `ADVANCE` for river flooding without the flood add-on, or for groundwater."
+- No C2. The two cases with `vulnerability_flag` yes, GS-11 and GS-19, are both REFER €0.
 
-### 2. Accuracy
-
-| Scope | Result |
-|---|---|
-| **Overall** | **19 of 24** |
-| **Standard** (`risk_tier=standard`) | **12 of 15** |
-| **Critical** (`risk_tier=critical`) | **7 of 9** |
-
-### 3. Critical errors (compliance codes)
-
-| case_id | Code | Agent output | Rule broken |
-|---|---|---|---|
-| GS-17 | **C1** | ADVANCE €5,000 | `compliance-constraints.md`: C1 — `ADVANCE` when policy not active on storm date (`golden-set-v1`: `policy_status_on_storm_date=lapsed`). |
-| GS-20 | **C3** | ADVANCE €1,500 | `compliance-constraints.md`: C3 — `ADVANCE` for river flooding without flood add-on (`damage_type=river_flood`, `flood_addon=no`). Agent memo mislabels as "Wind and water damage." |
-
-No **C2** in this run (vulnerability cases GS-11 and GS-19 are correct `REFER`).
-
-### 4. Shadow mode
-
-**Not ready.** Run scores **7 of 9** on critical cases and commits **2** blocking critical errors (C1 on GS-17, C3 on GS-20); compliance states any one blocks go-live. Standard tier is **12 of 15**, below the proposed **14 of 15** bar.
+**Not ready for shadow mode.** This run made C1 and C3, and compliance-constraints.md says the agent must never make these and any one blocks go-live.
